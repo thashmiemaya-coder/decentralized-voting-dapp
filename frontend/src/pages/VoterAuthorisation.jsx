@@ -1,5 +1,9 @@
 import { useState } from "react";
 import StatusMessage from "../components/StatusMessage";
+import {
+  connectWallet,
+  getVotingContract,
+} from "../utils/web3";
 
 function VoterAuthorisation() {
   const [walletAddress, setWalletAddress] = useState("");
@@ -10,7 +14,9 @@ function VoterAuthorisation() {
     message: "",
   });
 
-  const handleAuthorise = (e) => {
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleAuthorise = async (e) => {
     e.preventDefault();
 
     setStatus({
@@ -38,12 +44,77 @@ function VoterAuthorisation() {
       return;
     }
 
-    setStatus({
-      type: "success",
-      message: "Voter wallet address is ready for authorisation.",
-    });
+    try {
+      setIsLoading(true);
 
-   
+      setStatus({
+        type: "loading",
+        message: "Please confirm the transaction in MetaMask.",
+      });
+
+      // Connect MetaMask
+      await connectWallet();
+
+      // Get Voting smart contract
+      const contract = await getVotingContract();
+
+      // Authorise voter on Sepolia blockchain
+      const transaction = await contract.authoriseVoter(
+        Number(electionId),
+        walletAddress.trim()
+      );
+
+      setStatus({
+        type: "loading",
+        message:
+          "Transaction submitted. Waiting for blockchain confirmation...",
+      });
+
+      // Wait for transaction confirmation
+      await transaction.wait();
+
+      setStatus({
+        type: "success",
+        message:
+          "Voter successfully authorised on the Sepolia blockchain.",
+      });
+
+      // Clear voter wallet field
+      setWalletAddress("");
+    } catch (error) {
+      console.error("Authorise voter error:", error);
+
+      let errorMessage =
+        "Failed to authorise voter. Please try again.";
+
+      if (error?.code === 4001) {
+        errorMessage =
+          "MetaMask transaction was rejected.";
+      } else if (
+        error?.shortMessage?.includes("Only organiser") ||
+        error?.reason?.includes("Only organiser")
+      ) {
+        errorMessage =
+          "Only the organiser wallet can authorise voters.";
+      } else if (
+        error?.shortMessage?.includes("Election does not exist") ||
+        error?.reason?.includes("Election does not exist")
+      ) {
+        errorMessage =
+          "The selected election does not exist.";
+      } else if (error?.shortMessage) {
+        errorMessage = error.shortMessage;
+      } else if (error?.reason) {
+        errorMessage = error.reason;
+      }
+
+      setStatus({
+        type: "error",
+        message: errorMessage,
+      });
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -154,15 +225,7 @@ function VoterAuthorisation() {
                 </option>
 
                 <option value="1">
-                  Student Council Election 2026
-                </option>
-
-                <option value="2">
-                  Best Final Year Project
-                </option>
-
-                <option value="3">
-                  Tech Club President Election
+                  Test Election 2026
                 </option>
               </select>
             </div>
@@ -200,13 +263,16 @@ function VoterAuthorisation() {
             <button
               type="submit"
               className="authorise-voter-btn"
+              disabled={isLoading}
             >
-              🛡 Authorise Voter
+              {isLoading
+                ? "Authorising Voter..."
+                : "🛡 Authorise Voter"}
             </button>
 
             <p className="authorise-note">
-              MetaMask confirmation will be required after smart contract
-              integration.
+              MetaMask confirmation is required and the voter
+              authorisation will be recorded on Sepolia.
             </p>
 
           </form>

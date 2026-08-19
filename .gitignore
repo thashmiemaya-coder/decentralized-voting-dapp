@@ -13,3 +13,10 @@ frontend/dist/
 .vscode/
 .DS_Store
 Thumbs.db
+# Hardhat generated/template files
+blockchain/.agents/
+blockchain/.claude/
+blockchain/AGENTS.md
+blockchain/CLAUDE.md
+blockchain/scripts/send-op-tx.ts
+blockchain/ignition/deployments/

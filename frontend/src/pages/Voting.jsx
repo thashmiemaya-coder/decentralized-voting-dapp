@@ -1,36 +1,108 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import StatusMessage from "../components/StatusMessage";
+import {
+  connectWallet,
+  getVotingContract,
+  getVotingContractReadOnly,
+} from "../utils/web3";
 
 function Voting() {
   const { id } = useParams();
 
-  const [selectedCandidate, setSelectedCandidate] = useState("");
+  const [election, setElection] = useState(null);
+  const [candidates, setCandidates] = useState([]);
+  const [selectedCandidateIndex, setSelectedCandidateIndex] = useState("");
 
   const [status, setStatus] = useState({
     type: "",
     message: "",
   });
 
-  const candidates = [
-    {
-      id: 1,
-      name: "Alice Johnson",
-      description: "Candidate for Student Council President",
-    },
-    {
-      id: 2,
-      name: "Bob Smith",
-      description: "Candidate for Student Council President",
-    },
-    {
-      id: 3,
-      name: "Charlie Brown",
-      description: "Candidate for Student Council President",
-    },
-  ];
+  const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingElection, setIsLoadingElection] = useState(true);
 
-  const handleVote = (e) => {
+  // Load real election data from Sepolia
+  useEffect(() => {
+    const loadElection = async () => {
+      try {
+        setIsLoadingElection(true);
+
+        const contract = await getVotingContractReadOnly();
+
+        const electionData = await contract.elections(Number(id));
+
+        const [
+          electionId,
+          electionTitle,
+          electionStartTime,
+          electionEndTime,
+          exists,
+        ] = electionData;
+
+        if (!exists) {
+          throw new Error("Election does not exist.");
+        }
+
+        const candidateNames = await contract.getCandidates(Number(id));
+
+        setElection({
+          id: Number(electionId),
+          title: electionTitle,
+          startTime: Number(electionStartTime),
+          endTime: Number(electionEndTime),
+        });
+
+        setCandidates(
+          candidateNames.map((name, index) => ({
+            id: index,
+            name,
+            description: `Candidate for ${electionTitle}`,
+          }))
+        );
+      } catch (error) {
+        console.error("Load election error:", error);
+
+        setStatus({
+          type: "error",
+          message:
+            "Unable to load this election from the blockchain.",
+        });
+      } finally {
+        setIsLoadingElection(false);
+      }
+    };
+
+    loadElection();
+  }, [id]);
+
+  const getElectionStatus = () => {
+    if (!election) {
+      return "";
+    }
+
+    const currentTime = Math.floor(Date.now() / 1000);
+
+    if (currentTime < election.startTime) {
+      return "Upcoming";
+    }
+
+    if (currentTime > election.endTime) {
+      return "Ended";
+    }
+
+    return "Active";
+  };
+
+  const formatDate = (timestamp) => {
+    if (!timestamp) {
+      return "";
+    }
+
+    return new Date(timestamp * 1000).toLocaleString();
+  };
+
+  const handleVote = async (e) => {
     e.preventDefault();
 
     setStatus({
@@ -38,7 +110,7 @@ function Voting() {
       message: "",
     });
 
-    if (!selectedCandidate) {
+    if (selectedCandidateIndex === "") {
       setStatus({
         type: "error",
         message: "Please select a candidate before voting.",
@@ -47,13 +119,138 @@ function Voting() {
       return;
     }
 
-    setStatus({
-      type: "success",
-      message: `Vote selected for ${selectedCandidate}.`,
-    });
+    if (getElectionStatus() !== "Active") {
+      setStatus({
+        type: "error",
+        message: "Voting is not currently active for this election.",
+      });
 
-   
+      return;
+    }
+
+    try {
+      setIsLoading(true);
+
+      setStatus({
+        type: "loading",
+        message: "Please confirm your vote in MetaMask.",
+      });
+
+      // Connect current MetaMask wallet
+      await connectWallet();
+
+      // Get smart contract with current wallet signer
+      const contract = await getVotingContract();
+
+      // Send vote transaction
+      const transaction = await contract.castVote(
+        Number(id),
+        Number(selectedCandidateIndex)
+      );
+
+      setStatus({
+        type: "loading",
+        message:
+          "Vote submitted. Waiting for blockchain confirmation...",
+      });
+
+      // Wait for Sepolia confirmation
+      await transaction.wait();
+
+      const selectedCandidate =
+        candidates[Number(selectedCandidateIndex)];
+
+      setStatus({
+        type: "success",
+        message: `Your vote for ${selectedCandidate.name} was successfully recorded on the Sepolia blockchain.`,
+      });
+    } catch (error) {
+      console.error("Cast vote error:", error);
+
+      let errorMessage =
+        "Failed to cast your vote. Please try again.";
+
+      const fullError =
+        error?.shortMessage ||
+        error?.reason ||
+        error?.info?.error?.message ||
+        error?.message ||
+        "";
+
+      if (error?.code === 4001) {
+        errorMessage =
+          "MetaMask transaction was rejected.";
+      } else if (
+        fullError.includes("not authorised") ||
+        fullError.includes("not authorized")
+      ) {
+        errorMessage =
+          "This wallet is not authorised to vote in this election.";
+      } else if (
+        fullError.includes("already voted")
+      ) {
+        errorMessage =
+          "This wallet has already voted in this election.";
+      } else if (
+        fullError.includes("Election has not started")
+      ) {
+        errorMessage =
+          "This election has not started yet.";
+      } else if (
+        fullError.includes("Election has ended")
+      ) {
+        errorMessage =
+          "This election has already ended.";
+      } else if (
+        fullError.includes("Invalid candidate")
+      ) {
+        errorMessage =
+          "The selected candidate is invalid.";
+      }
+
+      setStatus({
+        type: "error",
+        message: errorMessage,
+      });
+    } finally {
+      setIsLoading(false);
+    }
   };
+
+  if (isLoadingElection) {
+    return (
+      <section className="voting-page">
+        <div className="voting-container">
+          <StatusMessage
+            type="loading"
+            message="Loading election from the Sepolia blockchain..."
+          />
+        </div>
+      </section>
+    );
+  }
+
+  if (!election) {
+    return (
+      <section className="voting-page">
+        <div className="voting-container">
+          <StatusMessage
+            type="error"
+            message="Election could not be loaded."
+          />
+
+          <Link
+            to="/elections"
+            className="back-election-link"
+          >
+            ← Back to Elections
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  const electionStatus = getElectionStatus();
 
   return (
     <section className="voting-page">
@@ -83,19 +280,25 @@ function Voting() {
             </div>
 
             <h2>
-              Student Council Election 2026
+              {election.title}
             </h2>
 
             <p>
-              Vote for your preferred candidate for the next Student
-              Council President.
+              Select your preferred candidate and submit your vote
+              securely through Sepolia.
             </p>
 
             <div className="detail-row">
               <span>Status</span>
 
-              <strong className="active-text">
-                Active
+              <strong
+                className={
+                  electionStatus === "Active"
+                    ? "active-text"
+                    : ""
+                }
+              >
+                {electionStatus}
               </strong>
             </div>
 
@@ -103,7 +306,15 @@ function Voting() {
               <span>Election ID</span>
 
               <strong>
-                #{id}
+                #{election.id}
+              </strong>
+            </div>
+
+            <div className="detail-row">
+              <span>Start Time</span>
+
+              <strong>
+                {formatDate(election.startTime)}
               </strong>
             </div>
 
@@ -111,7 +322,7 @@ function Voting() {
               <span>Deadline</span>
 
               <strong>
-                20 Aug 2026
+                {formatDate(election.endTime)}
               </strong>
             </div>
 
@@ -148,7 +359,8 @@ function Voting() {
                 <label
                   key={candidate.id}
                   className={`candidate-card ${
-                    selectedCandidate === candidate.name
+                    selectedCandidateIndex ===
+                    String(candidate.id)
                       ? "candidate-selected"
                       : ""
                   }`}
@@ -157,12 +369,15 @@ function Voting() {
                   <input
                     type="radio"
                     name="candidate"
-                    value={candidate.name}
+                    value={candidate.id}
                     checked={
-                      selectedCandidate === candidate.name
+                      selectedCandidateIndex ===
+                      String(candidate.id)
                     }
                     onChange={(e) =>
-                      setSelectedCandidate(e.target.value)
+                      setSelectedCandidateIndex(
+                        e.target.value
+                      )
                     }
                   />
 
@@ -193,8 +408,8 @@ function Voting() {
               <span>⚡</span>
 
               <p>
-                Your vote will require confirmation through
-                MetaMask once the smart contract is connected.
+                Your vote will require MetaMask confirmation and
+                will be recorded on the Sepolia blockchain.
               </p>
             </div>
 
@@ -206,8 +421,14 @@ function Voting() {
             <button
               type="submit"
               className="cast-vote-btn"
+              disabled={
+                isLoading ||
+                electionStatus !== "Active"
+              }
             >
-              Cast Vote
+              {isLoading
+                ? "Submitting Vote..."
+                : "Cast Vote"}
             </button>
 
             <p className="change-vote-message">
