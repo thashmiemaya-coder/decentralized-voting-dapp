@@ -43,9 +43,7 @@ function VoterAuthorisation() {
       message: "Voter wallet address is ready for authorisation.",
     });
 
-    // Later:
-    // Smart contract voter authorisation function
-    // can be connected here.
+   
   };
 
   return (

@@ -58,8 +58,7 @@ function CreateElection() {
       message: "Election details are ready to be created.",
     });
 
-    // Later:
-    // Smart contract createElection() function can be connected here.
+    
   };
 
   return (

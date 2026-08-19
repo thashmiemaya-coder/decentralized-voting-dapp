@@ -52,9 +52,7 @@ function Voting() {
       message: `Vote selected for ${selectedCandidate}.`,
     });
 
-    // Later:
-    // Smart contract castVote() function
-    // can be connected here.
+   
   };
 
   return (

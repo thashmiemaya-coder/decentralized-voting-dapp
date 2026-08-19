@@ -50,10 +50,7 @@ function ChangeVote() {
       message: `Vote updated from ${currentVote} to ${newVote}.`,
     });
 
-    // Later:
-    // Smart contract changeVote() function
-    // can be connected here.
-  };
+   };
 
   return (
     <section className="change-vote-page">
