@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import StatusMessage from "../components/StatusMessage";
 import {
   connectWallet,
   getVotingContract,
+  getVotingContractReadOnly,
 } from "../utils/web3";
 
 function VoterAuthorisation() {
   const [walletAddress, setWalletAddress] = useState("");
   const [electionId, setElectionId] = useState("");
+  const [elections, setElections] = useState([]);
 
   const [status, setStatus] = useState({
     type: "",
@@ -15,6 +17,66 @@ function VoterAuthorisation() {
   });
 
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingElections, setIsLoadingElections] =
+    useState(true);
+
+  // Load all elections from the blockchain
+  useEffect(() => {
+    const loadElections = async () => {
+      try {
+        setIsLoadingElections(true);
+
+        const contract =
+          await getVotingContractReadOnly();
+
+        const loadedElections = [];
+
+        // Check election IDs starting from 1
+        for (let electionId = 1; electionId <= 20; electionId++) {
+          try {
+            const electionData =
+              await contract.elections(electionId);
+
+            const [
+              id,
+              title,
+              startTime,
+              endTime,
+              exists,
+            ] = electionData;
+
+            if (exists) {
+              loadedElections.push({
+                id: Number(id),
+                title,
+                startTime: Number(startTime),
+                endTime: Number(endTime),
+              });
+            }
+          } catch {
+            // Ignore IDs that do not exist
+          }
+        }
+
+        setElections(loadedElections);
+      } catch (error) {
+        console.error(
+          "Load elections error:",
+          error
+        );
+
+        setStatus({
+          type: "error",
+          message:
+            "Unable to load elections from the blockchain.",
+        });
+      } finally {
+        setIsLoadingElections(false);
+      }
+    };
+
+    loadElections();
+  }, []);
 
   const handleAuthorise = async (e) => {
     e.preventDefault();
@@ -33,12 +95,14 @@ function VoterAuthorisation() {
       return;
     }
 
-    const walletPattern = /^0x[a-fA-F0-9]{40}$/;
+    const walletPattern =
+      /^0x[a-fA-F0-9]{40}$/;
 
     if (!walletPattern.test(walletAddress.trim())) {
       setStatus({
         type: "error",
-        message: "Please enter a valid Ethereum wallet address.",
+        message:
+          "Please enter a valid Ethereum wallet address.",
       });
 
       return;
@@ -49,20 +113,20 @@ function VoterAuthorisation() {
 
       setStatus({
         type: "loading",
-        message: "Please confirm the transaction in MetaMask.",
+        message:
+          "Please confirm the transaction in MetaMask.",
       });
 
-      // Connect MetaMask
       await connectWallet();
 
-      // Get Voting smart contract
-      const contract = await getVotingContract();
+      const contract =
+        await getVotingContract();
 
-      // Authorise voter on Sepolia blockchain
-      const transaction = await contract.authoriseVoter(
-        Number(electionId),
-        walletAddress.trim()
-      );
+      const transaction =
+        await contract.authoriseVoter(
+          Number(electionId),
+          walletAddress.trim()
+        );
 
       setStatus({
         type: "loading",
@@ -70,7 +134,6 @@ function VoterAuthorisation() {
           "Transaction submitted. Waiting for blockchain confirmation...",
       });
 
-      // Wait for transaction confirmation
       await transaction.wait();
 
       setStatus({
@@ -79,33 +142,38 @@ function VoterAuthorisation() {
           "Voter successfully authorised on the Sepolia blockchain.",
       });
 
-      // Clear voter wallet field
       setWalletAddress("");
     } catch (error) {
-      console.error("Authorise voter error:", error);
+      console.error(
+        "Authorise voter error:",
+        error
+      );
 
       let errorMessage =
         "Failed to authorise voter. Please try again.";
+
+      const fullError =
+        error?.shortMessage ||
+        error?.reason ||
+        error?.info?.error?.message ||
+        error?.message ||
+        "";
 
       if (error?.code === 4001) {
         errorMessage =
           "MetaMask transaction was rejected.";
       } else if (
-        error?.shortMessage?.includes("Only organiser") ||
-        error?.reason?.includes("Only organiser")
+        fullError.includes("Only organiser")
       ) {
         errorMessage =
           "Only the organiser wallet can authorise voters.";
       } else if (
-        error?.shortMessage?.includes("Election does not exist") ||
-        error?.reason?.includes("Election does not exist")
+        fullError.includes(
+          "Election does not exist"
+        )
       ) {
         errorMessage =
           "The selected election does not exist.";
-      } else if (error?.shortMessage) {
-        errorMessage = error.shortMessage;
-      } else if (error?.reason) {
-        errorMessage = error.reason;
       }
 
       setStatus({
@@ -143,9 +211,7 @@ function VoterAuthorisation() {
               🛡
             </div>
 
-            <h2>
-              Verified Voting
-            </h2>
+            <h2>Verified Voting</h2>
 
             <p>
               Only approved blockchain wallet addresses should be allowed
@@ -156,9 +222,7 @@ function VoterAuthorisation() {
               <span>✓</span>
 
               <div>
-                <strong>
-                  Wallet Verification
-                </strong>
+                <strong>Wallet Verification</strong>
 
                 <p>
                   Each voter is identified by a blockchain address.
@@ -170,9 +234,7 @@ function VoterAuthorisation() {
               <span>✓</span>
 
               <div>
-                <strong>
-                  Controlled Access
-                </strong>
+                <strong>Controlled Access</strong>
 
                 <p>
                   Only whitelisted addresses can cast a vote.
@@ -184,9 +246,7 @@ function VoterAuthorisation() {
               <span>✓</span>
 
               <div>
-                <strong>
-                  Secure Elections
-                </strong>
+                <strong>Secure Elections</strong>
 
                 <p>
                   Unauthorised wallets are rejected by the smart contract.
@@ -200,33 +260,37 @@ function VoterAuthorisation() {
             onSubmit={handleAuthorise}
           >
 
-            <h2>
-              Add Eligible Voter
-            </h2>
+            <h2>Add Eligible Voter</h2>
 
             <p className="authorise-form-description">
               Enter the voter's wallet address and select the election.
             </p>
 
             <div className="form-group">
-              <label>
-                Election
-              </label>
+              <label>Election</label>
 
               <select
                 value={electionId}
                 onChange={(e) =>
                   setElectionId(e.target.value)
                 }
+                disabled={isLoadingElections}
                 required
               >
                 <option value="">
-                  Select an election
+                  {isLoadingElections
+                    ? "Loading elections..."
+                    : "Select an election"}
                 </option>
 
-                <option value="1">
-                  Test Election 2026
-                </option>
+                {elections.map((election) => (
+                  <option
+                    key={election.id}
+                    value={election.id}
+                  >
+                    {election.title} — Election #{election.id}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -263,7 +327,11 @@ function VoterAuthorisation() {
             <button
               type="submit"
               className="authorise-voter-btn"
-              disabled={isLoading}
+              disabled={
+                isLoading ||
+                isLoadingElections ||
+                elections.length === 0
+              }
             >
               {isLoading
                 ? "Authorising Voter..."
