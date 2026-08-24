@@ -418,18 +418,15 @@ function Voting() {
               message={status.message}
             />
 
-            <button
-              type="submit"
-              className="cast-vote-btn"
-              disabled={
-                isLoading ||
-                electionStatus !== "Active"
-              }
-            >
-              {isLoading
-                ? "Submitting Vote..."
-                : "Cast Vote"}
-            </button>
+           <button
+  type="submit"
+  className="cast-vote-btn"
+  disabled={isLoading}
+>
+  {isLoading
+    ? "Submitting Vote..."
+    : "Cast Vote"}
+</button>
 
             <p className="change-vote-message">
               You can change your vote before the election deadline.
